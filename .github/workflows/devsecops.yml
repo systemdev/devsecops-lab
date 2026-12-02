@@ -1,0 +1,162 @@
+name: DevSecOps
+
+on:
+    push:
+        branches: [main]
+    pull_request:
+        branches: [main]
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+jobs:
+    secrets:
+        name: 1 - Segredos (gitleaks)
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v5
+              with:
+                fetch-depth: 0
+
+            - name: Rodar gitleaks
+              uses: gitleaks/gitleaks-actions@v2
+              continue-on-error: true
+              env:
+                GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                GITLEAKS_ENABLE_COMMENTS: false
+
+    sast:
+        name: 2 - SAST (Semgrep)
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            security-events: write
+        steps:
+            - uses: actions/checkout@v5
+
+            - name: Instalar Semgrep
+              run: pipx install semgrep
+
+            - name: Rodar semgrep
+              run: |
+                sempgrep scan --config p/python --config p/flask \
+                    --sarif --output semgrep.sarif .
+
+            - name: Enviar resultado para a aba security
+              if: always()
+              uses: github/codeql-action/upload-sarif@v4
+              with:
+                sarif_file: semgrep-sarif
+                category: semgrep
+
+    sca:
+        name: 3 - SCA e SBOM (Trivy)
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            security-events: write
+        env:
+            TRIVY: docker run --rm -v ${{ github.workspace }}:/src -v trivy-cache:/root/.cache -w /src aquasec-trivy:latest
+        steps:
+            - uses: actions/checkout@v5
+
+            - name: CVEs nas dependencias (SARIF)
+              run: $TRIVY fs --scanners vuln --format sarif --output trivy-fs.sarif .
+
+            - name: CVEs nas dependencias (tabela no log)
+              run: $TRIVY fs --scanners vuln --severity HIGH,CRITICAL .
+
+            - name: Gerar SBOM (CycloneDX)
+              run: $TRIVY fs --format cyclonedx --output sbom-fonte.cdx.json .
+
+            - name: Enviar resultado para a aba Security
+              if: always()
+              uses: github/codeql-action/upload-sarif@v4
+              with:
+                sarif_file: trivy-fs.sarif
+                category: trivy-fs
+
+            - name: Guardar o SBOM
+              uses: actions/upload-artifact@v4
+              with:
+                name: sbom
+                path: sbom-fonte.cdx.json
+
+    iac:
+        name: 4 - IaC (Checkov)
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            security-events: write
+        steps:
+            - uses: actions/checkout@v5
+
+            - name: Instalar Checkov
+              run: pipx install checkov
+
+            - name: Analisar Terraform e Dockerfile
+              run: |
+                checkov -d . --framework terraform dockerfile \
+                    -o cli -o sarif --output-file-path console.checkov.sarif \
+                    --soft-fail
+
+            - name: Enviar resultado para a aba security
+              if: always()
+              uses: github/codeql-action/upload-sarif@v4
+              with:
+                sarif_file: checkov.sarif
+                category: checkov
+
+    image-dast:
+        name: 5 e 6 - Imagem (Trivy) e DAST (ZAP)
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            security-events: write
+        env:
+            IMAGE: devsecops-lab:${{ github.sha }}
+            TRIVY: docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v ${{ github.workspace }}:/src -v trivy-cache:/root/.cache -w /src aquasec/trivy:latest
+        steps:
+            - uses: actions/checkout@v5
+
+            - name: Construir a imagem
+              run: docker build -t $IMAGE .
+
+            - name: CVEs na imagem (SARIF)
+              run: $TRIVY image --format sarif --output trivy-image.sarif $IMAGE
+
+            - name: CVEs na imagem (table no log)
+              run: $TRIVY image --severity HIGH,CRITICAL $IMAGE
+
+            - name: Subir a aplicacao para o teste dinamico
+              run: |
+                docker run -d --name app -p 5000:5000 $IMAGE
+                for i in $(seq 1 30); do
+                    curl -sf http://localhost:5000/ && break
+                    sleep 1
+                done
+
+            - name: DAST com OWASP ZAP (baseline)
+              continue-on-error: true
+              run: |
+                mkdir -p zap && chmod 777 zap
+                docker run --rm --network host \
+                    -v ${{ github.workspace }}/zap/wrk:rw \
+                    ghrc.io/zaproxy/zaproxy:stable zap-baseline.py \
+                    -t http://localhost:5000 \
+                    -r zap-report.html -J zap-report.json -I
+
+            - name: Enviar resultado da imagem para a aba Security
+              if: always()
+              uses: github/codeql-action/upload-sarif@v4
+              with:
+                sarif_file: trivy-image.sarif
+                category: trivy-image
+
+            - name: Guardar o relatorio do ZAP
+              if: always()
+              uses: actions/upload-artifact@v4
+              with:
+                name: zap-report
+                path: zap/
