@@ -57,7 +57,7 @@ jobs:
             contents: read
             security-events: write
         env:
-            TRIVY: docker run --rm -v ${{ github.workspace }}:/src -v trivy-cache:/root/.cache -w /src aquasec-trivy:latest
+            TRIVY: docker run --rm -v ${{ github.workspace }}:/src -v trivy-cache:/root/.cache -w /src aquasec/trivy:latest
         steps:
             - uses: actions/checkout@v5
 
