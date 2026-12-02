@@ -143,7 +143,7 @@ jobs:
                 mkdir -p zap && chmod 777 zap
                 docker run --rm --network host \
                     -v ${{ github.workspace }}/zap/wrk:rw \
-                    ghrc.io/zaproxy/zaproxy:stable zap-baseline.py \
+                    ghcr.io/zaproxy/zaproxy:stable zap-baseline.py \
                     -t http://localhost:5000 \
                     -r zap-report.html -J zap-report.json -I
 
