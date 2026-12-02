@@ -27,6 +27,9 @@ jobs:
                 ls -la
                 docker --version
                 python3 --version
+            
+            - name: Step que falha
+              run: exit 1
     
     segundo:
         name: Job que espera o primeiro
