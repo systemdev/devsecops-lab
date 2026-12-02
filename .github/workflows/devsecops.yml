@@ -40,7 +40,7 @@ jobs:
 
             - name: Rodar semgrep
               run: |
-                sempgrep scan --config p/python --config p/flask \
+                semgrep scan --config p/python --config p/flask \
                     --sarif --output semgrep.sarif .
 
             - name: Enviar resultado para a aba security
