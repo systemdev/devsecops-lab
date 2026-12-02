@@ -1,0 +1,36 @@
+name: Hello DevSecOps
+
+on:
+    push:
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+jobs:
+    ola:
+        name: Primeiro job
+        runs-on: ubuntu-latest
+        steps:
+            - name: Baixar o codigo do repositorio
+              uses: actions/checkout@v5
+
+            - name: Mostrar informacoes do contexto
+              run: |
+                echo "Quem disparou: ${{ github.actor }}"
+                echo "Evento: ${{ github.event.name }}"
+                echo "Branch: ${{ github.ref.name }}"
+                echo "Commit: ${{ github.sha }}"
+
+            - name: Listar os arquivos e ferramentas disponiveis
+              run: |
+                ls -la
+                docker --version
+                python3 --version
+    
+    segundo:
+        name: Job que espera o primeiro
+        needs: ola
+        runs-on: ubuntu-latest
+        steps:
+            - run: echo "Rodei depois do job ola"
