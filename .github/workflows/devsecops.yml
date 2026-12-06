@@ -21,7 +21,7 @@ jobs:
 
             - name: Rodar gitleaks
               uses: gitleaks/gitleaks-action@v2
-              continue-on-error: true
+              #continue-on-error: true
               env:
                 GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
                 GITLEAKS_ENABLE_COMMENTS: false
@@ -50,6 +50,11 @@ jobs:
                 sarif_file: semgrep.sarif
                 category: semgrep
 
+            - name: Gate - bloquear achados ERROR
+              run: |
+                semgrep scan --config p/python --config p/flask \
+                    --severity ERROR --error .
+
     sca:
         name: 3 - SCA e SBOM (Trivy)
         runs-on: ubuntu-latest
@@ -64,8 +69,11 @@ jobs:
             - name: CVEs nas dependencias (SARIF)
               run: $TRIVY fs --scanners vuln --format sarif --output trivy-fs.sarif .
 
-            - name: CVEs nas dependencias (tabela no log)
-              run: $TRIVY fs --scanners vuln --severity HIGH,CRITICAL .
+            # - name: CVEs nas dependencias (tabela no log)
+            #   run: $TRIVY fs --scanners vuln --severity HIGH,CRITICAL .
+
+            - name: Gate - HIGH/CRITICAL com correção
+              run: $TRIVY fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 .
 
             - name: Gerar SBOM (CycloneDX)
               run: $TRIVY fs --format cyclonedx --output sbom-fonte.cdx.json .
@@ -98,8 +106,7 @@ jobs:
             - name: Analisar Terraform e Dockerfile
               run: |
                 checkov -d . --framework terraform dockerfile \
-                    -o cli -o sarif --output-file-path console,checkov.sarif \
-                    --soft-fail
+                    -o cli -o sarif --output-file-path console,checkov.sarif
 
             - name: Enviar resultado para a aba security
               if: always()
@@ -126,8 +133,11 @@ jobs:
             - name: CVEs na imagem (SARIF)
               run: $TRIVY image --format sarif --output trivy-image.sarif $IMAGE
 
-            - name: CVEs na imagem (table no log)
-              run: $TRIVY image --severity HIGH,CRITICAL $IMAGE
+            # - name: CVEs na imagem (table no log)
+            #   run: $TRIVY image --severity HIGH,CRITICAL $IMAGE
+
+            - name: Gate - CRITICAL com correção
+              run: $TRIVY image --severity CRITICAL --ignore-unfixed --exit-code 1 $IMAGE
 
             - name: Subir a aplicacao para o teste dinamico
               run: |
